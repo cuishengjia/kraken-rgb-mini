@@ -1,0 +1,69 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to file a bug report. Please fill in
+        as much of the form below as you can — the more diagnostic
+        information you include, the faster we can help.
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: Clear description of what you saw vs. what you expected.
+      placeholder: "Selected sync + fixed + red, expected ring to turn red, but the LED stayed white."
+    validations:
+      required: true
+
+  - type: input
+    id: kraken-model
+    attributes:
+      label: Kraken model
+      description: The exact model printed on the box / pump head.
+      placeholder: "X62"
+    validations:
+      required: true
+
+  - type: textarea
+    id: liquidctl-info
+    attributes:
+      label: Output of `liquidctl --version && liquidctl list && liquidctl status`
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: system-info
+    attributes:
+      label: System info
+      description: Output of `lsb_release -a && uname -a`
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: hidraw-perms
+    attributes:
+      label: Output of `ls -la /dev/hidraw*`
+      render: shell
+
+  - type: textarea
+    id: error-log
+    attributes:
+      label: Contents of `${XDG_RUNTIME_DIR:-/tmp}/kraken-rgb-mini.err`
+      description: If the file exists. It captures liquidctl stderr from the most recent run.
+      render: text
+
+  - type: dropdown
+    id: install-method
+    attributes:
+      label: How was kraken-rgb-mini installed?
+      options:
+        - .deb package from GitHub Releases
+        - Source via install.sh
+        - Manually (other)
+    validations:
+      required: true

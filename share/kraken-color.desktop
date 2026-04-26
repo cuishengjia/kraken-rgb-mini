@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kraken RGB
+GenericName=NZXT Kraken Lighting
+Comment=Control NZXT Kraken X (gen2) pump RGB color and effects
+Exec=kraken-color
+Icon=preferences-desktop-color
+Terminal=false
+Categories=System;Settings;HardwareSettings;
+Keywords=NZXT;Kraken;RGB;LED;Cooler;liquidctl;lighting;
+StartupNotify=false

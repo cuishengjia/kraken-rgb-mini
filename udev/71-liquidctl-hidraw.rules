@@ -1,0 +1,7 @@
+# kraken-rgb-mini: grant hidraw access to the active local user for
+# NZXT Kraken X gen2 (USB 1e71:170e). The udev rules bundled with
+# liquidctl cover only the USB node, not the /dev/hidraw* node that
+# liquidctl actually communicates over for this device family.
+#
+# Source: https://github.com/cuishengjia/kraken-rgb-mini
+KERNEL=="hidraw*", SUBSYSTEMS=="usb", ATTRS{idVendor}=="1e71", ATTRS{idProduct}=="170e", TAG+="uaccess"

@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# kraken-rgb-mini: Zenity GUI for NZXT Kraken X gen2 RGB control via liquidctl.
+# Tries direct call first; falls back to pkexec (graphical sudo) on permission error.
+#
+# Project: https://github.com/cuishengjia/kraken-rgb-mini
+# License: GPL-3.0-or-later
+set -uo pipefail
+
+readonly TITLE="Kraken RGB"
+readonly ERR_FILE="${XDG_RUNTIME_DIR:-/tmp}/kraken-rgb-mini.err"
+
+die() {
+    if command -v zenity >/dev/null 2>&1; then
+        zenity --error --title="$TITLE" --text="$1" --width=440 2>/dev/null
+    fi
+    printf 'Error: %b\n' "$1" >&2
+    exit 1
+}
+
+# ---------- Dependency check ----------
+check_deps() {
+    local -a missing=()
+    command -v zenity    >/dev/null 2>&1 || missing+=("zenity      (sudo apt install zenity)")
+    command -v liquidctl >/dev/null 2>&1 || missing+=("liquidctl   (sudo apt install liquidctl)")
+    if [[ ${#missing[@]} -gt 0 ]]; then
+        local msg="Missing dependencies:\n\n"
+        local d
+        for d in "${missing[@]}"; do
+            msg+="  • $d\n"
+        done
+        die "$msg"
+    fi
+}
+
+# ---------- Color helpers ----------
+# Convert zenity color output to 6-digit lowercase hex (no leading #).
+# Accepts: #rrggbb, #rrrrggggbbbb (16-bit-per-channel), rgb(r,g,b)
+rgb_to_hex() {
+    local v="$1"
+    if [[ "$v" =~ ^#([0-9a-fA-F]{6})$ ]]; then
+        printf '%s' "${BASH_REMATCH[1]}" | tr 'A-Z' 'a-z'
+    elif [[ "$v" =~ ^#([0-9a-fA-F]{2})[0-9a-fA-F]{2}([0-9a-fA-F]{2})[0-9a-fA-F]{2}([0-9a-fA-F]{2})[0-9a-fA-F]{2}$ ]]; then
+        printf '%s%s%s' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" | tr 'A-Z' 'a-z'
+    elif [[ "$v" =~ ^rgb\(([0-9]+),[[:space:]]*([0-9]+),[[:space:]]*([0-9]+)\)$ ]]; then
+        printf '%02x%02x%02x' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"
+    else
+        return 1
+    fi
+}
+
+pick_color() {
+    local prompt="$1" raw hex
+    raw=$(zenity --color-selection --title="$prompt" --show-palette 2>/dev/null) || return 1
+    hex=$(rgb_to_hex "$raw") || die "Cannot parse color value: $raw"
+    printf '%s' "$hex"
+}
+
+# ---------- Channel dispatch (testable) ----------
+# Resolve a user-selected channel to the actual liquidctl channels we
+# need to write to. The 'sync' channel is broken on Kraken X gen2
+# firmware 6.x (silently no-ops); we expand it to ring + logo so the
+# visual effect matches what a working sync would produce.
+#
+# Output: one channel name per line.
+resolve_targets() {
+    local channel="$1"
+    case "$channel" in
+        sync) printf 'ring\nlogo\n' ;;
+        *)    printf '%s\n' "$channel" ;;
+    esac
+}
+
+# ---------- liquidctl wrapper ----------
+# Call liquidctl directly; on permission error fall back to pkexec.
+run_liquidctl() {
+    if liquidctl "$@" 2>"$ERR_FILE"; then
+        return 0
+    fi
+    if grep -q -e "insufficient permissions" -e "could not open" "$ERR_FILE" 2>/dev/null; then
+        pkexec liquidctl "$@"
+        return $?
+    fi
+    cat "$ERR_FILE" >&2
+    return 1
+}
+
+# ---------- Main flow ----------
+main() {
+    check_deps
+
+    # Step 1 — channel
+    local channel
+    channel=$(zenity --list --title="$TITLE" --text="Select lighting channel:" \
+        --column="Channel" --column="Description" \
+        sync "Ring + Logo (synchronized)" \
+        ring "Outer LED ring (8 LEDs)" \
+        logo "Center NZXT logo" \
+        --height=260 --width=440) || exit 0
+
+    # Step 2 — mode
+    local mode
+    mode=$(zenity --list --title="$TITLE" --text="Select effect mode:" \
+        --column="Mode" --column="Description" \
+        fixed            "Solid color (static)" \
+        breathing        "Breathing (fade in/out)" \
+        fading           "Two-color fade" \
+        pulse            "Pulse" \
+        spectrum-wave    "Rainbow wave (no color picker)" \
+        tai-chi          "Two-color yin-yang" \
+        water-cooler     "Liquid temp (blue → red)" \
+        loading          "Progress bar" \
+        wings            "Wings (ring channel only)" \
+        covering-marquee "Covering marquee" \
+        --height=480 --width=480) || exit 0
+
+    # Step 3 — colors
+    local -a colors=()
+    local c1 c2
+    case "$mode" in
+        spectrum-wave|water-cooler)
+            : # no colors required
+            ;;
+        fading|tai-chi)
+            c1=$(pick_color "$mode: first color") || exit 0
+            c2=$(pick_color "$mode: second color") || exit 0
+            colors=("$c1" "$c2")
+            ;;
+        *)
+            c1=$(pick_color "$mode: pick color") || exit 0
+            colors=("$c1")
+            ;;
+    esac
+
+    # Step 4 — animation speed (irrelevant for fixed)
+    local -a speed_args=()
+    local speed=""
+    if [[ "$mode" != "fixed" ]]; then
+        speed=$(zenity --list --title="$TITLE" --text="Animation speed:" \
+            --column="Speed" \
+            slowest slower normal faster fastest \
+            --height=320 --width=300) || speed="normal"
+        speed_args=(--speed "$speed")
+    fi
+
+    # Step 5 — dispatch (sync workaround handled by resolve_targets)
+    local -a targets
+    mapfile -t targets < <(resolve_targets "$channel")
+
+    local apply_ok=true ch
+    for ch in "${targets[@]}"; do
+        if ! run_liquidctl set "$ch" color "$mode" "${colors[@]}" "${speed_args[@]}"; then
+            apply_ok=false
+        fi
+    done
+
+    if $apply_ok; then
+        local msg="✓ Applied\n\nChannel: $channel"
+        [[ ${#targets[@]} -gt 1 ]] && msg+=" (dispatched as: ${targets[*]})"
+        msg+="\nMode: $mode"
+        [[ ${#colors[@]} -gt 0 ]] && msg+="\nColors: ${colors[*]}"
+        [[ -n "$speed" ]] && msg+="\nSpeed: $speed"
+        zenity --info --title="$TITLE" --text="$msg" --width=400 --timeout=4
+    else
+        die "liquidctl invocation failed.\nDetails: $ERR_FILE"
+    fi
+}
+
+# Sourceability guard: skip main() when the file is being sourced
+# (e.g. by the bats test suite). Run main() only on direct invocation.
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+    main "$@"
+fi

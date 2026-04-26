@@ -1,0 +1,57 @@
+name: Hardware compatibility report
+description: Report whether kraken-rgb-mini works on a Kraken model not yet in the matrix
+labels: ["compatibility"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Help us expand the [compatibility matrix](../docs/compatibility.md) by
+        reporting your hardware — even if the tool didn't work for you.
+
+  - type: input
+    id: model
+    attributes:
+      label: Exact Kraken model
+      placeholder: "X53 / Z63 / M22 / etc."
+    validations:
+      required: true
+
+  - type: input
+    id: usb-id
+    attributes:
+      label: USB ID (vendor:product)
+      description: From `lsusb` — look for the `1e71:XXXX` entry.
+      placeholder: "1e71:2007"
+    validations:
+      required: true
+
+  - type: input
+    id: firmware
+    attributes:
+      label: Firmware version
+      description: First line of `liquidctl initialize` output.
+      placeholder: "6.2"
+
+  - type: dropdown
+    id: result
+    attributes:
+      label: Result
+      options:
+        - Works fully
+        - Works partially (some modes / channels missing)
+        - Does not work (LED never changes)
+        - Crashes liquidctl with an error
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Which features worked / didn't, error messages, distro and DE.
+
+  - type: textarea
+    id: liquidctl-output
+    attributes:
+      label: Output of `liquidctl status`
+      render: shell
